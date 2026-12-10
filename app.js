@@ -1,0 +1,396 @@
+/* La Salle Weight Room Schedule — live weekly calendar backed by Supabase. */
+(() => {
+'use strict';
+const SB_URL = 'https://pwzvfcxsnyggsfafiqmb.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB3enZmY3hzbnlnZ3NmYWZpcW1iIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ0MDg5NjUsImV4cCI6MjEwOTk4NDk2NX0.BoRDPNyv0DP9YN9JhuX9_9F3G9vH9adii0ajnN-Lcyg';
+const VAPID = 'BKlj6VGR3BWEeOFuuUBswu84DcKmVxCh_x1atL8prWUAn79PdI0cj-7K6PrzWl5jNkK8OHVnOGkdAAL8EwqcQFs';
+const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false } });
+
+/* ---------- constants ---------- */
+const SPORTS = [
+  { k: 'football',   n: 'Football',      a: 'FB',    c: '#1f4e9c' },
+  { k: 'lacrosse',   n: 'Lacrosse',      a: 'LAX',   c: '#b98900' },
+  { k: 'basketball', n: 'Basketball',    a: 'BBALL', c: '#d9622b' },
+  { k: 'wrestling',  n: 'Wrestling',     a: 'WREST', c: '#6b46c1' },
+  { k: 'swimming',   n: 'Swimming',      a: 'SWIM',  c: '#0891b2' },
+  { k: 'track',      n: 'Track & Field', a: 'T&F',   c: '#c53030' },
+  { k: 'squash',     n: 'Squash',        a: 'SQSH',  c: '#2f855a' },
+];
+const SP = Object.fromEntries(SPORTS.map(s => [s.k, s]));
+const sp = k => SP[k] || { n: 'Other', a: 'OTHER', c: '#64748b' };
+const WD = [0, 1, 2, 3, 4];
+const BANDS = [{ label: 'Morning', sub: 'Weekdays 6–7:30 AM · Saturday 8–10 AM', a: 360, b: 600 }, { label: 'After school', sub: 'Weekdays 3–8 PM', a: 900, b: 1200 }];
+const OPEN = [...WD.map(() => [[360, 450], [900, 1200]]), [[480, 600]]];
+const STEP = 15, ND = 6;
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAYL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const parse = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
+const tm = m => { let h = Math.floor(m / 60); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return h + ':' + pad(m % 60) + ' ' + ap; };
+const rng = (a, b) => { const A = tm(a), B = tm(b); return A.slice(-2) === B.slice(-2) ? A.slice(0, -3) + '–' + B : A + '–' + B; };
+const short = (a, b) => rng(a, b).replace(/ [AP]M/g, '').replace(/:00/g, '');
+const lab = m => { const h = Math.floor(m / 60) % 12 || 12; return m % 60 ? h + ':' + pad(m % 60) : h + (m < 720 ? ' AM' : ' PM'); };
+const md = s => parse(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const isOpen = (d, m) => (OPEN[d] || []).some(([a, b]) => m >= a && m < b);
+const winOf = (m, d) => { const r = (OPEN[d] || []).find(([a, b]) => m >= a && m < b); return r ? { a: r[0], b: r[1] } : { a: m, b: m + 60 }; };
+const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }, del: k => { try { localStorage.removeItem(k); } catch (e) {} } };
+const ago = t => { const s = (Date.now() - t) / 1000; if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + 'm ago'; if (s < 86400) return Math.floor(s / 3600) + 'h ago'; return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+const mq = matchMedia('(max-width:640px)');
+
+/* ---------- state ---------- */
+const today = new Date();
+const thisMon = (() => { const d = new Date(today.getFullYear(), today.getMonth(), today.getDate()); const w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w + (w === 6 ? 7 : 0)); return ymd(d); })();
+const qWeek = new URLSearchParams(location.search).get('week');
+const validWeek = qWeek && /^\d{4}-\d{2}-\d{2}$/.test(qWeek) && parse(qWeek).getDay() === 1;
+let me = null; try { me = JSON.parse(ls.get('wr-coach') || 'null'); } catch (e) {}
+const S = {
+  week: validWeek ? qWeek : thisMon, base: [], bookings: [], skips: new Set(), items: [], changes: [],
+  filter: ls.get('wr-filter') || '', seen: Number(ls.get('wr-seen')) || 0, edit: null, loaded: false,
+};
+
+/* ---------- data ---------- */
+const setStatus = t => { $('#st').textContent = t || ''; };
+const row = (r, kind) => ({ id: kind[0] + ':' + r.id, rid: r.id, rec: kind === 'base', day: Number(r.day), sport: String(r.sport), start: Number(r.start_min), end: Number(r.end_min), note: String(r.note || ''), by: String(r.updated_by || '') });
+let loadSeq = 0;
+async function load() {
+  const seq = ++loadSeq, wk = S.week;
+  if (!S.loaded) setStatus('Loading schedule…');
+  try {
+    const [b, w, k] = await Promise.all([
+      sb.from('wr_base').select('*'),
+      sb.from('wr_bookings').select('*').eq('week', wk),
+      sb.from('wr_skips').select('base_id').eq('week', wk),
+    ]);
+    if (seq !== loadSeq) return;
+    if (b.error || w.error || k.error) throw b.error || w.error || k.error;
+    S.base = b.data.map(r => row(r, 'base'));
+    S.bookings = w.data.map(r => row(r, 'week'));
+    S.skips = new Set(k.data.map(r => r.base_id));
+    S.items = [...S.base.filter(x => !S.skips.has(x.rid)), ...S.bookings].filter(x => x.day >= 0 && x.day < ND && x.end > x.start);
+    S.loaded = true; setStatus('');
+    render();
+  } catch (e) {
+    if (seq === loadSeq) setStatus('Could not load the schedule. Check your connection and refresh.');
+  }
+}
+async function loadChanges() {
+  const { data, error } = await sb.from('wr_changes').select('*').order('at', { ascending: false }).limit(40);
+  if (error) return;
+  S.changes = data.map(c => ({ id: c.id, at: Date.parse(c.at), who: String(c.who || ''), text: String(c.text || ''), sport: String(c.sport || ''), week: c.week ? String(c.week) : '' }));
+  renderFeed(); renderBell();
+}
+let deb = null;
+const reload = () => { clearTimeout(deb); deb = setTimeout(load, 250); };
+sb.channel('wr-live')
+  .on('postgres_changes', { event: '*', schema: 'public', table: 'wr_base' }, reload)
+  .on('postgres_changes', { event: '*', schema: 'public', table: 'wr_bookings' }, reload)
+  .on('postgres_changes', { event: '*', schema: 'public', table: 'wr_skips' }, reload)
+  .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'wr_changes' }, p => {
+    const c = p.new || {};
+    if (!(me && c.who === me.name)) toast({ text: String(c.text || ''), who: String(c.who || ''), week: c.week ? String(c.week) : '' });
+    loadChanges();
+  })
+  .subscribe();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(); loadChanges(); } });
+
+/* ---------- layout ---------- */
+function lanes(list) {
+  const m = new Map(); let group = [], gEnd = -1, ends = [];
+  const flush = () => { const n = Math.max(1, ends.length); group.forEach(b => (m.get(b.id).n = n)); group = []; ends = []; };
+  for (const b of list) {
+    if (group.length && b.start >= gEnd) flush();
+    let l = ends.findIndex(e => e <= b.start);
+    if (l < 0) { l = ends.length; ends.push(b.end); } else ends[l] = b.end;
+    m.set(b.id, { l, n: 1 }); group.push(b); gEnd = Math.max(gEnd, b.end);
+  }
+  flush(); return m;
+}
+
+/* ---------- render ---------- */
+function render() {
+  const end = addDays(S.week, 5), a = parse(S.week), z = parse(end);
+  $('#wk').textContent = a.getMonth() === z.getMonth()
+    ? a.toLocaleDateString(undefined, { month: 'short' }) + ' ' + a.getDate() + ' – ' + z.getDate() + ', ' + z.getFullYear()
+    : md(S.week) + ' – ' + md(end) + ', ' + z.getFullYear();
+  $('#now').disabled = S.week === thisMon;
+  const narrow = mq.matches, ROW = narrow ? 16 : 20, tk = ymd(today);
+  const nowMin = today.getHours() * 60 + today.getMinutes();
+  let h = '<div class="dh g"></div>' + DAYS.map((d, i) => { const k = addDays(S.week, i); return `<div class="dh${k === tk ? ' td' : ''}"><span>${d}</span><b>${parse(k).getDate()}</b></div>`; }).join('');
+  for (const w of BANDS) {
+    const rows = (w.b - w.a) / STEP, y = m => (m - w.a) / STEP * ROW;
+    h += `<div class="bl">${w.label} <em>${narrow ? '' : w.sub}</em></div>`;
+    h += `<div class="gt" style="height:${rows * ROW}px">${Array.from({ length: rows }, (_, r) => { const m = w.a + r * STEP; return m % 30 ? '' : `<span style="top:${y(m)}px">${narrow ? lab(m).replace(/ [AP]M/, '') : lab(m)}</span>`; }).join('')}</div>`;
+    for (let i = 0; i < ND; i++) {
+      const k = addDays(S.week, i);
+      let off = '', cur = w.a;
+      for (const [oa, ob] of (OPEN[i] || []).filter(([oa, ob]) => oa < w.b && ob > w.a)) { if (oa > cur) off += `<div class="off" style="top:${y(cur)}px;height:${y(oa) - y(cur)}px"></div>`; cur = Math.max(cur, ob); }
+      if (cur < w.b) off += `<div class="off" style="top:${y(cur)}px;height:${y(w.b) - y(cur)}px"></div>`;
+      const slots = Array.from({ length: rows }, (_, r) => { const m = w.a + r * STEP; return isOpen(i, m) ? `<button type="button" class="slot${m % 60 ? '' : ' hr'}" style="top:${y(m)}px;height:${ROW}px" data-day="${i}" data-at="${m}" aria-label="Book ${DAYL[i]} ${tm(m)}"></button>` : ''; }).join('');
+      const list = S.items.filter(b => b.day === i && b.start >= w.a && b.start < w.b).sort((p, q) => p.start - q.start || p.end - q.end);
+      const L = lanes(list);
+      const evs = list.map(b => {
+        const s = sp(b.sport), p = L.get(b.id), e2 = Math.min(b.end, w.b), compact = narrow || p.n > 1;
+        const ht = Math.max(2 * ROW - 2, y(e2) - y(b.start) - 2);
+        return `<button type="button" class="ev${b.rec ? '' : ' one'}${S.filter && S.filter !== b.sport ? ' dim' : ''}" data-id="${esc(b.id)}" title="${esc(s.n + ' · ' + rng(b.start, b.end) + (b.note ? ' · ' + b.note : '') + (b.rec ? '' : ' · this week only'))}" style="--c:${s.c};top:${y(b.start) + 1}px;height:${ht}px;left:calc(${p.l / p.n * 100}% + 2px);width:calc(${100 / p.n}% - 4px)"><b>${esc(compact ? s.a : s.n)}</b><span>${narrow ? short(b.start, b.end) : rng(b.start, b.end)}</span>${b.note && !narrow && ht > 3 * ROW ? `<em>${esc(b.note)}</em>` : ''}</button>`;
+      }).join('');
+      const nl = k === tk && nowMin >= w.a && nowMin < w.b ? `<div class="now" style="top:${y(nowMin)}px"></div>` : '';
+      h += `<div class="col${k === tk ? ' tc' : ''}" style="height:${rows * ROW}px">${off}${slots}${evs}${nl}</div>`;
+    }
+  }
+  $('#cal').innerHTML = h;
+  renderSide();
+}
+
+function renderSide() {
+  const hrs = SPORTS.map(s => { const l = S.items.filter(b => b.sport === s.k); return { s, h: l.reduce((t, b) => t + (b.end - b.start) / 60, 0), n: l.length }; });
+  const max = Math.max(1, ...hrs.map(x => x.h)), tot = hrs.reduce((t, x) => t + x.h, 0);
+  $('#tot').innerHTML = hrs.map(({ s, h, n }) => `<div class="tr"><span class="nm"><i class="dot" style="background:${s.c}"></i>${s.n}</span><span class="v">${h ? (+h.toFixed(2)) + ' hr · ' + n + (n > 1 ? ' sessions' : ' session') : 'Not scheduled'}</span><span class="m"><i style="width:${h / max * 100}%;background:${s.c}"></i></span></div>`).join('')
+    + `<div class="tsum">${+tot.toFixed(2)} hours booked across ${S.items.length} sessions</div>`;
+  const off = S.base.filter(b => S.skips.has(b.rid)).sort((p, q) => p.day - q.day || p.start - q.start);
+  $('#offcard').hidden = !off.length;
+  $('#off').innerHTML = off.map(b => `<div class="offr"><i class="dot" style="background:${sp(b.sport).c}"></i><span>${esc(sp(b.sport).n)} · ${DAYS[b.day]} ${short(b.start, b.end)}</span><button type="button" class="btn ghost" data-restore="${esc(b.rid)}">Restore</button></div>`).join('');
+}
+
+/* ---------- changes + alerts ---------- */
+const unread = () => S.changes.filter(c => !(me && c.who === me.name) && (S.seen ? c.at > S.seen : Date.now() - c.at < 3 * 864e5));
+function renderBell() { const n = unread().length, b = $('#badge'); b.hidden = !n; b.textContent = n > 9 ? '9+' : n; }
+const feedHTML = list => list.length ? list.map(c => `<div class="fi${unread().includes(c) ? ' new' : ''}"><i class="dot" style="background:${c.sport ? sp(c.sport).c : 'var(--gold)'}"></i><div><p>${esc(c.text)}</p><small>${esc(c.who || 'A coach')} · ${ago(c.at)}${c.week ? ' · week of ' + esc(md(c.week)) : ' · every week'}</small></div></div>`).join('') : '<p class="empty">No changes yet.</p>';
+function renderFeed() { $('#recent').innerHTML = feedHTML(S.changes.slice(0, 5)); $('#feed').innerHTML = feedHTML(S.changes); }
+function markSeen() { S.seen = Date.now(); ls.set('wr-seen', S.seen); renderBell(); }
+let tT = null, tWeek = null;
+function toast(c) {
+  $('#tt').innerHTML = '<b>Schedule change</b> — ' + esc(c.text) + (c.who ? ' <span style="opacity:.75">(' + esc(c.who) + ')</span>' : '');
+  tWeek = c.week; $('#toast').hidden = false;
+  clearTimeout(tT); tT = setTimeout(() => ($('#toast').hidden = true), 10000);
+}
+$('#tgo').addEventListener('click', () => { $('#toast').hidden = true; if (tWeek && tWeek !== S.week) goWeek(tWeek); openOv('ch'); markSeen(); });
+$('#bell').addEventListener('click', () => { renderFeed(); openOv('ch'); markSeen(); });
+$('#allch').addEventListener('click', () => { renderFeed(); openOv('ch'); markSeen(); });
+
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushOK = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64 = s => { const p = '='.repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map(ch => ch.charCodeAt(0))); };
+let swReg = null;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(r => { swReg = r; alertsUI(); }).catch(() => {});
+async function currentSub() { try { return swReg ? await swReg.pushManager.getSubscription() : null; } catch (e) { return null; } }
+async function alertsUI() {
+  const btn = $('#alerts'), t = $('#altext');
+  if (isIOS && !standalone) { t.textContent = 'On iPhone: tap the Share button, choose "Add to Home Screen", then open Weight Room from your home screen and turn on alerts there.'; btn.hidden = true; return; }
+  if (!pushOK) { t.textContent = 'This browser can’t show alerts. Try Chrome, Edge or Safari, or check the Changes list.'; btn.hidden = true; return; }
+  const sub = await currentSub();
+  btn.hidden = false;
+  if (sub && Notification.permission === 'granted') { t.textContent = 'Alerts are on for this device. You’ll be notified whenever any team’s time changes.'; btn.textContent = 'Turn off alerts'; btn.className = 'btn ghost wide'; btn.dataset.on = '1'; }
+  else if (Notification.permission === 'denied') { t.textContent = 'Notifications are blocked for this site. Allow them in your browser’s site settings, then try again.'; btn.textContent = 'Turn on alerts'; btn.className = 'btn pri wide'; btn.dataset.on = ''; }
+  else { t.textContent = 'Get a notification on your phone or computer whenever any team’s weight room time changes.'; btn.textContent = 'Turn on alerts'; btn.className = 'btn pri wide'; btn.dataset.on = ''; }
+}
+$('#alerts').addEventListener('click', async () => {
+  const btn = $('#alerts'); btn.disabled = true;
+  try {
+    if (btn.dataset.on) {
+      const sub = await currentSub();
+      if (sub) { await sb.rpc('wr_unsubscribe', { p_endpoint: sub.endpoint }); await sub.unsubscribe(); }
+    } else {
+      const perm = await Notification.requestPermission();
+      if (perm === 'granted') {
+        const reg = swReg || await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(VAPID) });
+        const j = sub.toJSON();
+        const { error } = await sb.rpc('wr_subscribe', { p_endpoint: j.endpoint, p_sub: j });
+        if (error) throw error;
+        fetch(SB_URL + '/functions/v1/wr-notify', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, body: JSON.stringify({ test: true, endpoint: j.endpoint }) }).catch(() => {});
+      }
+    }
+  } catch (e) { $('#altext').textContent = 'Could not change alerts on this device. Please try again.'; btn.disabled = false; return; }
+  btn.disabled = false; alertsUI();
+});
+
+/* ---------- overlays ---------- */
+function openOv(n) { $('#ov-' + n).hidden = false; }
+function closeOv(n) { $('#ov-' + n).hidden = true; if (n === 'ed') S.edit = null; }
+document.querySelectorAll('.ov').forEach(ov => {
+  const n = ov.id.slice(3);
+  ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('[data-close]')) closeOv(n); });
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.ov').forEach(o => { if (!o.hidden) closeOv(o.id.slice(3)); }); });
+
+/* ---------- coach sign-in ---------- */
+const sportOpts = SPORTS.map(s => `<option value="${s.k}">${s.n}</option>`).join('');
+$('#ss').innerHTML += sportOpts; $('#filter').innerHTML += sportOpts; $('#fs').innerHTML = sportOpts;
+$('#filter').value = SP[S.filter] ? S.filter : '';
+function acctUI() { $('#acctl').textContent = me ? me.name : 'Coach sign-in'; }
+let after = null;
+function needSignIn(then) { after = then || null; $('#sn').value = me?.name || ''; $('#ss').value = me?.sport || ''; $('#sc').value = ''; $('#swarn').textContent = ''; openOv('in'); setTimeout(() => $('#sn').focus(), 50); }
+$('#acct').addEventListener('click', () => {
+  if (!me) return needSignIn();
+  $('#acn').textContent = me.name; $('#acs').textContent = (me.sport ? sp(me.sport).n + ' · ' : '') + 'Signed in on this device. You can book and change weight room times.';
+  $('#acwarn').textContent = ''; $('#pc1').value = $('#pc2').value = ''; openOv('ac');
+});
+$('#signin').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('#sn').value.trim().slice(0, 40), code = $('#sc').value, sport = $('#ss').value;
+  const w = $('#swarn'); w.className = 'warn err';
+  if (!name) { w.textContent = 'Enter your name so other coaches know who made a change.'; return; }
+  if (!code) { w.textContent = 'Enter the coaches passcode.'; return; }
+  $('#sgo').disabled = true;
+  const { data, error } = await sb.rpc('wr_check_code', { p_code: code });
+  $('#sgo').disabled = false;
+  if (error) { w.textContent = 'Could not reach the server. Try again.'; return; }
+  if (!data) { w.textContent = 'That passcode isn’t right.'; return; }
+  me = { name, code, sport }; ls.set('wr-coach', JSON.stringify(me));
+  if (sport && !S.filter) { /* leave filter as is */ }
+  acctUI(); closeOv('in');
+  const f = after; after = null; if (f) f();
+});
+$('#out').addEventListener('click', () => { me = null; ls.del('wr-coach'); acctUI(); closeOv('ac'); });
+$('#pcgo').addEventListener('click', async () => {
+  const w = $('#acwarn'); w.className = 'warn err';
+  const { error } = await sb.rpc('wr_set_code', { p_old: $('#pc1').value, p_new: $('#pc2').value });
+  if (error) { w.textContent = /6 characters/.test(error.message) ? 'New passcode must be at least 6 characters.' : 'Current passcode isn’t right.'; return; }
+  me.code = $('#pc2').value; ls.set('wr-coach', JSON.stringify(me));
+  w.className = 'warn'; w.textContent = 'Passcode updated. Share the new one with the other coaches.';
+});
+
+/* ---------- editor ---------- */
+const fs = $('#fs'), fd = $('#fd'), fa = $('#fa'), fb = $('#fb'), fn = $('#fn'), fall = $('#fall'), frep = $('#frep');
+const when = (d, a, b) => `${DAYS[d]} ${md(addDays(S.week, d))}, ${rng(a, b)}`;
+const every = (d, a, b) => `${DAYL[d]}s ${rng(a, b)}`;
+const scopeVal = () => (document.querySelector('input[name=sc]:checked') || {}).value || 'week';
+function fillDays() { fd.innerHTML = DAYL.map((d, i) => `<option value="${i}">${d}, ${md(addDays(S.week, i))}</option>`).join(''); }
+function fillStarts(want) {
+  const d = +fd.value, st = (OPEN[d] || []).flatMap(([a, b]) => Array.from({ length: (b - a) / STEP }, (_, r) => a + r * STEP));
+  fa.innerHTML = st.map(m => `<option value="${m}">${tm(m)}</option>`).join('');
+  fa.value = String(st.includes(want) ? want : (st.includes(900) ? 900 : st[0]));
+  $('#allw').hidden = !!S.edit || d === 5; if (d === 5) fall.checked = false;
+}
+function fillEnd(want) {
+  const a = +fa.value, w = winOf(a, +fd.value), opts = [];
+  for (let m = a + STEP; m <= w.b; m += STEP) opts.push(m);
+  fb.innerHTML = opts.map(m => `<option value="${m}">${tm(m)}</option>`).join('');
+  fb.value = String(opts.includes(want) ? want : (opts.includes(a + 60) ? a + 60 : opts[opts.length - 1]));
+}
+function check() {
+  const day = +fd.value, a = +fa.value, b = +fb.value, sport = fs.value;
+  const ds = fall.checked && !S.edit ? WD : [day];
+  const hit = S.items.filter(x => x.id !== S.edit && ds.includes(x.day) && x.start < b && a < x.end);
+  const same = hit.filter(x => x.sport === sport), other = hit.filter(x => x.sport !== sport);
+  let t = '';
+  if (same.length) t += `${sp(sport).n} already has time that overlaps this. `;
+  if (other.length) t += `Shares the room with ${[...new Set(other.map(x => sp(x.sport).n + ' (' + DAYS[x.day] + ' ' + short(x.start, x.end) + ')'))].join(', ')}.`;
+  const w = $('#warn'); w.className = 'warn'; w.textContent = t;
+}
+function openEditor(o) {
+  if (!me) return needSignIn(() => openEditor(o));
+  fillDays();
+  const b = o.id ? S.items.find(x => x.id === o.id) : null;
+  S.edit = b ? b.id : null;
+  $('#edt').textContent = b ? (b.rec ? 'Edit base-schedule session' : 'Edit this week’s session') : 'Book the weight room';
+  $('#fdel').hidden = !b; fall.checked = false; frep.checked = false;
+  $('#repw').hidden = !!b; $('#scope').hidden = !(b && b.rec); $('#scw').textContent = md(S.week);
+  document.querySelector('input[name=sc][value=week]').checked = true;
+  fs.value = b ? (SP[b.sport] ? b.sport : 'football') : (me.sport || S.filter || 'football');
+  fd.value = String(b ? b.day : (o.day ?? 0));
+  fillStarts(b ? b.start : (o.at ?? 900)); fillEnd(b ? b.end : undefined);
+  fn.value = b ? b.note : '';
+  check(); openOv('ed');
+}
+fa.addEventListener('change', () => { fillEnd(+fb.value); check(); });
+fd.addEventListener('change', () => { fillStarts(+fa.value); fillEnd(+fb.value); check(); });
+[fs, fb, fall].forEach(el => el.addEventListener('change', check));
+
+function diffText(old, sport, day, start, end, note, fmt) {
+  const moved = old.day !== day || old.start !== start || old.end !== end;
+  if (old.sport !== sport) return `${sp(old.sport).n} slot ${fmt(old.day, old.start, old.end)} is now ${sp(sport).n}${moved ? ' at ' + fmt(day, start, end) : ''}`;
+  if (moved) return `${sp(sport).n} moved from ${fmt(old.day, old.start, old.end)} to ${fmt(day, start, end)}`;
+  return `${sp(sport).n} updated ${fmt(day, start, end)}${note ? ' — ' + note : ''}`;
+}
+async function apply(ops, msg, sport, week) {
+  const { error } = await sb.rpc('wr_apply', { p_code: me.code, p_who: me.name, p_ops: ops, p_msg: msg, p_sport: sport || '', p_week: week || null });
+  if (error) {
+    if (/passcode/i.test(error.message)) { me.code = ''; ls.set('wr-coach', JSON.stringify(me)); throw new Error('The coaches passcode has changed. Sign in again.'); }
+    throw new Error(error.message || 'Could not save.');
+  }
+  load(); loadChanges();
+}
+const busy = v => { $('#fsave').disabled = v; $('#fdel').disabled = v; $('#fsave').textContent = v ? 'Saving…' : 'Save'; };
+const fail = e => { const w = $('#warn'); w.className = 'warn err'; w.textContent = e.message; if (/Sign in again/.test(e.message)) { closeOv('ed'); needSignIn(); } };
+
+$('#ed').addEventListener('submit', async e => {
+  e.preventDefault();
+  const sport = fs.value, day = +fd.value, start = +fa.value, end = +fb.value, note = fn.value.trim().slice(0, 60);
+  if (!(end > start)) return;
+  const r = { sport, day, start_min: start, end_min: end, note };
+  busy(true);
+  try {
+    if (S.edit) {
+      const old = S.items.find(x => x.id === S.edit);
+      if (old.rec && scopeVal() === 'all') await apply([{ t: 'base', op: 'upsert', row: { ...r, id: old.rid } }], diffText(old, sport, day, start, end, note, every) + ' (every week)', sport, null);
+      else if (old.rec) await apply([{ t: 'skip', row: { week: S.week, base_id: old.rid } }, { t: 'booking', op: 'upsert', row: { ...r, week: S.week } }], diffText(old, sport, day, start, end, note, when) + ' (this week only)', sport, S.week);
+      else await apply([{ t: 'booking', op: 'upsert', row: { ...r, id: old.rid, week: S.week } }], diffText(old, sport, day, start, end, note, when), sport, S.week);
+    } else {
+      const ds = fall.checked && day < 5 ? WD : [day], rep = frep.checked;
+      const ops = ds.map(d => rep ? { t: 'base', op: 'upsert', row: { ...r, day: d } } : { t: 'booking', op: 'upsert', row: { ...r, day: d, week: S.week } });
+      const msg = rep ? `${sp(sport).n} added to the base schedule: ${ds.length > 1 ? 'Mon–Fri' : DAYL[day] + 's'}, ${rng(start, end)} (every week)`
+        : ds.length > 1 ? `${sp(sport).n} booked Mon–Fri, ${rng(start, end)} (week of ${md(S.week)})` : `${sp(sport).n} booked ${when(day, start, end)}`;
+      await apply(ops, msg, sport, rep ? null : S.week);
+    }
+    closeOv('ed'); setStatus('Saved. Everyone has been notified.'); setTimeout(() => setStatus(''), 4000);
+  } catch (err) { fail(err); }
+  busy(false);
+});
+$('#fdel').addEventListener('click', async () => {
+  const old = S.items.find(x => x.id === S.edit); if (!old) return;
+  busy(true);
+  try {
+    if (old.rec && scopeVal() === 'all') await apply([{ t: 'base', op: 'delete', row: { id: old.rid } }], `${sp(old.sport).n} removed from the base schedule: ${every(old.day, old.start, old.end)} (every week)`, old.sport, null);
+    else if (old.rec) await apply([{ t: 'skip', row: { week: S.week, base_id: old.rid } }], `${sp(old.sport).n} off ${when(old.day, old.start, old.end)} this week only — time is open`, old.sport, S.week);
+    else await apply([{ t: 'booking', op: 'delete', row: { id: old.rid } }], `${sp(old.sport).n} removed ${when(old.day, old.start, old.end)} — time is open`, old.sport, S.week);
+    closeOv('ed'); setStatus('Removed. Everyone has been notified.'); setTimeout(() => setStatus(''), 4000);
+  } catch (err) { fail(err); }
+  busy(false);
+});
+$('#off').addEventListener('click', async e => {
+  const id = e.target.closest('[data-restore]')?.dataset.restore; if (!id) return;
+  const b = S.base.find(x => x.rid === id); if (!b) return;
+  const go = async () => { try { await apply([{ t: 'unskip', row: { week: S.week, base_id: id } }], `${sp(b.sport).n} back on ${when(b.day, b.start, b.end)}`, b.sport, S.week); } catch (err) { setStatus(err.message); } };
+  if (!me || !me.code) needSignIn(go); else go();
+});
+
+/* ---------- toolbar ---------- */
+function goWeek(w) { S.week = w; S.loaded = false; history.replaceState(null, '', w === thisMon ? location.pathname : '?week=' + w); render(); load(); }
+$('#cal').addEventListener('click', e => {
+  const ev = e.target.closest('.ev'); if (ev) return openEditor({ id: ev.dataset.id });
+  const sl = e.target.closest('.slot'); if (sl) openEditor({ day: +sl.dataset.day, at: +sl.dataset.at });
+});
+$('#add').addEventListener('click', () => { const d = (today.getDay() + 6) % 7; openEditor({ day: S.week === thisMon && d < 6 ? d : 0, at: 900 }); });
+$('#prev').addEventListener('click', () => goWeek(addDays(S.week, -7)));
+$('#next').addEventListener('click', () => goWeek(addDays(S.week, 7)));
+$('#now').addEventListener('click', () => goWeek(thisMon));
+$('#filter').addEventListener('change', e => { S.filter = e.target.value; ls.set('wr-filter', S.filter); render(); });
+$('#print').addEventListener('click', () => window.print());
+$('#share').addEventListener('click', async () => {
+  let t = `La Salle Weight Room — week of ${md(S.week)}\n`;
+  for (let i = 0; i < ND; i++) {
+    const l = S.items.filter(b => b.day === i).sort((p, q) => p.start - q.start);
+    t += `\n${DAYL[i]} ${md(addDays(S.week, i))}\n` + (l.length ? l.map(b => `• ${rng(b.start, b.end)} – ${sp(b.sport).n}${b.note ? ' (' + b.note + ')' : ''}`).join('\n') : '• Open') + '\n';
+  }
+  t += `\nLive schedule: ${location.origin}`;
+  try { await navigator.clipboard.writeText(t); setStatus('Copied. Paste it into the coaches’ group text or email.'); }
+  catch (e) { setStatus('Your browser blocked copying.'); }
+  setTimeout(() => setStatus(''), 4000);
+});
+const barH = () => document.documentElement.style.setProperty('--bar', $('.bar').offsetHeight + 'px');
+(mq.addEventListener ? mq.addEventListener('change', () => { render(); barH(); }) : mq.addListener(render));
+addEventListener('resize', barH);
+setInterval(() => { today.setTime(Date.now()); render(); renderFeed(); }, 60000);
+
+/* ---------- start ---------- */
+acctUI(); render(); barH(); load(); loadChanges();
+})();
