@@ -50,10 +50,11 @@
       <h1 id="wk">This week</h1>
     </div>
     <div class="bar-r">
+      <div class="seg" role="group" aria-label="Calendar view"><button type="button" data-view="day">Day</button><button type="button" data-view="week">Week</button><button type="button" data-view="month">Month</button></div>
       <select id="filter" aria-label="Highlight a team"><option value="">All teams</option></select>
       <button class="btn ghost hide-s" id="share" type="button">Copy as text</button>
       <button class="btn ghost hide-s" id="print" type="button">Print</button>
-      <button class="btn pri" id="add" type="button">+ Book time</button>
+      <button class="btn pri" id="add" type="button">+ Book<span class="hs"> time</span></button>
     </div>
   </div>
 </div>
@@ -62,18 +63,10 @@
   <section class="calwrap" aria-label="Weekly calendar">
     <p class="status" id="st" role="status"></p>
     <div id="cal" class="cal"></div>
-    <p class="key"><span class="k solid"></span>Base schedule, repeats every week <span class="k dash"></span>This week only <span class="k hatch"></span>Closed</p>
+    <p class="key" id="key"><span class="k solid"></span>Base schedule, repeats every week <span class="k dash"></span>This week only <span class="k hatch"></span>Closed</p>
   </section>
 
   <aside class="side">
-    <div class="card">
-      <h2>Hours this week</h2>
-      <div id="tot" class="tot"></div>
-    </div>
-    <div class="card" id="offcard" hidden>
-      <h2>Off this week</h2>
-      <div id="off" class="offl"></div>
-    </div>
     <div class="card">
       <div class="card-h"><h2>Recent changes</h2><button class="lnk" id="allch" type="button">See all</button></div>
       <div id="recent" class="feed"></div>
@@ -82,6 +75,14 @@
       <h2>Phone alerts</h2>
       <p id="altext">Get a notification on your phone or computer whenever any team's weight room time changes.</p>
       <button class="btn pri wide" id="alerts" type="button">Turn on alerts</button>
+    </div>
+    <div class="card" id="offcard" hidden>
+      <h2>Off <span id="offwk">this week</span></h2>
+      <div id="off" class="offl"></div>
+    </div>
+    <div class="card hrs">
+      <h2>Team hours <span id="totwk">this week</span></h2>
+      <div id="tot" class="tot"></div>
     </div>
   </aside>
 </main>

@@ -46,34 +46,55 @@ const okEmail = e => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(String(e || '').trim()
 
 /* ---------- state ---------- */
 const today = new Date();
-const thisMon = (() => { const d = new Date(today.getFullYear(), today.getMonth(), today.getDate()); const w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w + (w === 6 ? 7 : 0)); return ymd(d); })();
+const weekOf = s => { const d = parse(s); return addDays(s, -((d.getDay() + 6) % 7)); };
+const monthOf = s => s.slice(0, 8) + '01';
+const dayIdx = s => (parse(s).getDay() + 6) % 7;
+const noSun = s => (parse(s).getDay() === 0 ? addDays(s, 1) : s);
+const todayD = noSun(ymd(today));
+const thisMon = weekOf(todayD), thisMonth = monthOf(ymd(today));
 const qWeek = new URLSearchParams(location.search).get('week');
 const validWeek = qWeek && /^\d{4}-\d{2}-\d{2}$/.test(qWeek) && parse(qWeek).getDay() === 1;
 let me = null; try { me = JSON.parse(ls.get('wr-coach') || 'null'); } catch (e) {}
+const VIEWS = ['day', 'week', 'month'];
 const S = {
-  week: validWeek ? qWeek : thisMon, base: [], bookings: [], skips: new Set(), items: [], changes: [],
+  view: VIEWS.includes(ls.get('wr-view')) ? ls.get('wr-view') : 'week',
+  date: validWeek ? qWeek : todayD, week: '', month: '',
+  base: [], byWeek: new Map(), skips: new Set(), items: [], changes: [],
   filter: ls.get('wr-filter') || '', seen: Number(ls.get('wr-seen')) || 0, edit: null, loaded: false,
 };
+function setDate(d) { S.date = noSun(d); S.week = weekOf(S.date); S.month = monthOf(S.date); }
+setDate(S.date);
+if (validWeek && S.view === 'day') S.view = 'week';
 
 /* ---------- data ---------- */
 const setStatus = t => { $('#st').textContent = t || ''; };
 const row = (r, kind) => ({ id: kind[0] + ':' + r.id, rid: r.id, rec: kind === 'base', day: Number(r.day), sport: String(r.sport), start: Number(r.start_min), end: Number(r.end_min), note: String(r.note || ''), by: String(r.updated_by || '') });
+const okRow = x => x.day >= 0 && x.day < ND && x.end > x.start;
+function monthWeeks() {
+  const f = parse(S.month), last = new Date(f.getFullYear(), f.getMonth() + 1, 0), ws = [];
+  for (let w = weekOf(S.month); parse(w) <= last; w = addDays(w, 7)) ws.push(w);
+  return ws;
+}
 let loadSeq = 0;
 async function load() {
-  const seq = ++loadSeq, wk = S.week;
+  const seq = ++loadSeq, weeks = S.view === 'month' ? monthWeeks() : [];
+  if (!weeks.includes(S.week)) weeks.push(S.week);
   if (!S.loaded) setStatus('Loading schedule…');
   try {
     const [b, w, k] = await Promise.all([
       sb.from('wr_base').select('*'),
-      sb.from('wr_bookings').select('*').eq('week', wk),
-      sb.from('wr_skips').select('base_id').eq('week', wk),
+      sb.from('wr_bookings').select('*').in('week', weeks),
+      sb.from('wr_skips').select('week,base_id').in('week', weeks),
     ]);
     if (seq !== loadSeq) return;
     if (b.error || w.error || k.error) throw b.error || w.error || k.error;
     S.base = b.data.map(r => row(r, 'base'));
-    S.bookings = w.data.map(r => row(r, 'week'));
-    S.skips = new Set(k.data.map(r => r.base_id));
-    S.items = [...S.base.filter(x => !S.skips.has(x.rid)), ...S.bookings].filter(x => x.day >= 0 && x.day < ND && x.end > x.start);
+    S.byWeek = new Map(weeks.map(wk => {
+      const sk = new Set(k.data.filter(x => String(x.week) === wk).map(x => x.base_id));
+      const items = [...S.base.filter(x => !sk.has(x.rid)), ...w.data.filter(x => String(x.week) === wk).map(r => row(r, 'week'))].filter(okRow);
+      return [wk, { items, skips: sk }];
+    }));
+    const cur = S.byWeek.get(S.week); S.items = cur.items; S.skips = cur.skips;
     S.loaded = true; setStatus('');
     render();
   } catch (e) {
@@ -114,47 +135,81 @@ function lanes(list) {
 }
 
 /* ---------- render ---------- */
+function setTitle() {
+  let t;
+  if (S.view === 'day') t = parse(S.date).toLocaleDateString(undefined, mq.matches ? { weekday: 'short', month: 'short', day: 'numeric' } : { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  else if (S.view === 'month') t = parse(S.month).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  else {
+    const end = addDays(S.week, 5), a = parse(S.week), z = parse(end);
+    t = a.getMonth() === z.getMonth() ? a.toLocaleDateString(undefined, { month: 'short' }) + ' ' + a.getDate() + ' – ' + z.getDate() + ', ' + z.getFullYear() : md(S.week) + ' – ' + md(end) + ', ' + z.getFullYear();
+  }
+  $('#wk').textContent = t;
+  $('#now').disabled = S.view === 'day' ? S.date === todayD : S.view === 'week' ? S.week === thisMon : S.month === thisMonth;
+  $('#prev').setAttribute('aria-label', 'Previous ' + S.view); $('#next').setAttribute('aria-label', 'Next ' + S.view);
+  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === S.view)));
+}
 function render() {
-  const end = addDays(S.week, 5), a = parse(S.week), z = parse(end);
-  $('#wk').textContent = a.getMonth() === z.getMonth()
-    ? a.toLocaleDateString(undefined, { month: 'short' }) + ' ' + a.getDate() + ' – ' + z.getDate() + ', ' + z.getFullYear()
-    : md(S.week) + ' – ' + md(end) + ', ' + z.getFullYear();
-  $('#now').disabled = S.week === thisMon;
-  const narrow = mq.matches, ROW = narrow ? 16 : 20, tk = ymd(today);
-  const nowMin = today.getHours() * 60 + today.getMinutes();
-  let h = '<div class="dh g"></div>' + DAYS.map((d, i) => { const k = addDays(S.week, i); return `<div class="dh${k === tk ? ' td' : ''}"><span>${d}</span><b>${parse(k).getDate()}</b></div>`; }).join('');
+  setTitle();
+  $('#key').hidden = S.view === 'month';
+  if (S.view === 'month') renderMonth(); else renderGrid(S.view === 'day' ? [dayIdx(S.date)] : [0, 1, 2, 3, 4, 5]);
+  renderSide();
+}
+function renderGrid(days) {
+  const single = days.length === 1, narrow = mq.matches, tight = narrow && !single;
+  const ROW = narrow ? 16 : 20, tk = ymd(today), nowMin = today.getHours() * 60 + today.getMinutes();
+  let h = '<div class="dh g"></div>' + days.map(i => { const k = addDays(S.week, i); return `<div class="dh${k === tk ? ' td' : ''}"><span>${single ? DAYL[i] : DAYS[i]}</span><b>${parse(k).getDate()}</b></div>`; }).join('');
   for (const w of BANDS) {
-    const rows = (w.b - w.a) / STEP, y = m => (m - w.a) / STEP * ROW;
-    h += `<div class="bl">${w.label} <em>${narrow ? '' : w.sub}</em></div>`;
-    h += `<div class="gt" style="height:${rows * ROW}px">${Array.from({ length: rows }, (_, r) => { const m = w.a + r * STEP; return m % 30 ? '' : `<span style="top:${y(m)}px">${narrow ? lab(m).replace(/ [AP]M/, '') : lab(m)}</span>`; }).join('')}</div>`;
-    for (let i = 0; i < ND; i++) {
+    if (single && !(OPEN[days[0]] || []).some(([a, b]) => a < w.b && b > w.a)) continue;
+    const lo = single ? Math.max(w.a, Math.min(...OPEN[days[0]].filter(([a, b]) => a < w.b && b > w.a).map(r => r[0]))) : w.a;
+    const hi = single ? Math.min(w.b, Math.max(...OPEN[days[0]].filter(([a, b]) => a < w.b && b > w.a).map(r => r[1]))) : w.b;
+    const rows = (hi - lo) / STEP, y = m => (m - lo) / STEP * ROW;
+    h += `<div class="bl">${w.label} <em>${tight ? '' : single ? rng(lo, hi) : w.sub}</em></div>`;
+    h += `<div class="gt" style="height:${rows * ROW}px">${Array.from({ length: rows }, (_, r) => { const m = lo + r * STEP; return m % 30 ? '' : `<span style="top:${y(m)}px">${tight ? lab(m).replace(/ [AP]M/, '') : lab(m)}</span>`; }).join('')}</div>`;
+    for (const i of days) {
       const k = addDays(S.week, i);
-      let off = '', cur = w.a;
-      for (const [oa, ob] of (OPEN[i] || []).filter(([oa, ob]) => oa < w.b && ob > w.a)) { if (oa > cur) off += `<div class="off" style="top:${y(cur)}px;height:${y(oa) - y(cur)}px"></div>`; cur = Math.max(cur, ob); }
-      if (cur < w.b) off += `<div class="off" style="top:${y(cur)}px;height:${y(w.b) - y(cur)}px"></div>`;
-      const slots = Array.from({ length: rows }, (_, r) => { const m = w.a + r * STEP; return isOpen(i, m) ? `<button type="button" class="slot${m % 60 ? '' : ' hr'}" style="top:${y(m)}px;height:${ROW}px" data-day="${i}" data-at="${m}" aria-label="Book ${DAYL[i]} ${tm(m)}"></button>` : ''; }).join('');
-      const list = S.items.filter(b => b.day === i && b.start >= w.a && b.start < w.b).sort((p, q) => p.start - q.start || p.end - q.end);
+      let off = '', cur = lo;
+      for (const [oa, ob] of (OPEN[i] || []).filter(([oa, ob]) => oa < hi && ob > lo)) { if (oa > cur) off += `<div class="off" style="top:${y(cur)}px;height:${y(oa) - y(cur)}px"></div>`; cur = Math.max(cur, ob); }
+      if (cur < hi) off += `<div class="off" style="top:${y(cur)}px;height:${y(hi) - y(cur)}px"></div>`;
+      const slots = Array.from({ length: rows }, (_, r) => { const m = lo + r * STEP; return isOpen(i, m) ? `<button type="button" class="slot${m % 60 ? '' : ' hr'}" style="top:${y(m)}px;height:${ROW}px" data-day="${i}" data-at="${m}" aria-label="Book ${DAYL[i]} ${tm(m)}"></button>` : ''; }).join('');
+      const list = S.items.filter(b => b.day === i && b.start >= lo && b.start < hi).sort((p, q) => p.start - q.start || p.end - q.end);
       const L = lanes(list);
       const evs = list.map(b => {
-        const s = sp(b.sport), p = L.get(b.id), e2 = Math.min(b.end, w.b), compact = narrow || p.n > 1;
+        const s = sp(b.sport), p = L.get(b.id), e2 = Math.min(b.end, hi), compact = tight || (p.n > 1 && !single);
         const ht = Math.max(2 * ROW - 2, y(e2) - y(b.start) - 2);
-        return `<button type="button" class="ev${b.rec ? '' : ' one'}${S.filter && S.filter !== b.sport ? ' dim' : ''}" data-id="${esc(b.id)}" title="${esc(s.n + ' · ' + rng(b.start, b.end) + (b.note ? ' · ' + b.note : '') + (b.rec ? '' : ' · this week only'))}" style="--c:${s.c};top:${y(b.start) + 1}px;height:${ht}px;left:calc(${p.l / p.n * 100}% + 2px);width:calc(${100 / p.n}% - 4px)"><b>${esc(compact ? s.a : s.n)}</b><span>${narrow ? short(b.start, b.end) : rng(b.start, b.end)}</span>${b.note && !narrow && ht > 3 * ROW ? `<em>${esc(b.note)}</em>` : ''}</button>`;
+        const note = b.note && !tight && (single || ht > 3 * ROW) ? `<em>${esc(b.note)}</em>` : '';
+        return `<button type="button" class="ev${b.rec ? '' : ' one'}${single ? ' wide' : ''}${S.filter && S.filter !== b.sport ? ' dim' : ''}" data-id="${esc(b.id)}" title="${esc(s.n + ' · ' + rng(b.start, b.end) + (b.note ? ' · ' + b.note : '') + (b.rec ? '' : ' · this week only'))}" style="--c:${s.c};top:${y(b.start) + 1}px;height:${ht}px;left:calc(${p.l / p.n * 100}% + 2px);width:calc(${100 / p.n}% - 4px)"><b>${esc(compact ? s.a : s.n)}</b><span>${tight ? short(b.start, b.end) : rng(b.start, b.end)}${single && !b.rec ? ' · this week only' : ''}</span>${note}</button>`;
       }).join('');
-      const nl = k === tk && nowMin >= w.a && nowMin < w.b ? `<div class="now" style="top:${y(nowMin)}px"></div>` : '';
-      h += `<div class="col${k === tk ? ' tc' : ''}" style="height:${rows * ROW}px">${off}${slots}${evs}${nl}</div>`;
+      const nl = k === tk && nowMin >= lo && nowMin < hi ? `<div class="now" style="top:${y(nowMin)}px"></div>` : '';
+      h += `<div class="col${k === tk && !single ? ' tc' : ''}" style="height:${rows * ROW}px">${off}${slots}${evs}${nl}</div>`;
     }
   }
-  $('#cal').innerHTML = h;
-  renderSide();
+  const c = $('#cal'); c.className = 'cal'; c.style.gridTemplateColumns = `var(--gut) repeat(${days.length},minmax(0,1fr))`; c.innerHTML = h;
+}
+function renderMonth() {
+  const mth = parse(S.month).getMonth(), narrow = mq.matches, tk = ymd(today), max = narrow ? 3 : 4;
+  let h = DAYS.map(d => `<div class="mh">${d}</div>`).join('');
+  for (const wk of monthWeeks()) {
+    const items = S.byWeek.get(wk)?.items || [];
+    for (let i = 0; i < ND; i++) {
+      const k = addDays(wk, i), out = parse(k).getMonth() !== mth;
+      const list = items.filter(b => b.day === i).sort((p, q) => p.start - q.start);
+      const chips = list.slice(0, max).map(b => { const s = sp(b.sport); return `<span class="mc${b.rec ? '' : ' one'}${S.filter && S.filter !== b.sport ? ' dim' : ''}" style="--c:${s.c}">${narrow ? esc(s.a) : `<i>${tm(b.start).replace(' AM', 'a').replace(' PM', 'p')}</i> ${esc(s.n)}`}</span>`; }).join('')
+        + (list.length > max ? `<span class="more">+${list.length - max} more</span>` : '');
+      h += `<button type="button" class="md${out ? ' out' : ''}${k === tk ? ' td' : ''}" data-date="${k}" aria-label="${esc(DAYL[i] + ' ' + md(k) + ', ' + list.length + ' sessions')}"><b>${parse(k).getDate()}</b>${chips}</button>`;
+    }
+  }
+  const c = $('#cal'); c.className = 'mon'; c.style.gridTemplateColumns = ''; c.innerHTML = h;
 }
 
 function renderSide() {
+  $('#totwk').textContent = S.week === thisMon ? 'this week' : 'week of ' + md(S.week);
   const hrs = SPORTS.map(s => { const l = S.items.filter(b => b.sport === s.k); return { s, h: l.reduce((t, b) => t + (b.end - b.start) / 60, 0), n: l.length }; });
   const max = Math.max(1, ...hrs.map(x => x.h)), tot = hrs.reduce((t, x) => t + x.h, 0);
-  $('#tot').innerHTML = hrs.map(({ s, h, n }) => `<div class="tr"><span class="nm"><i class="dot" style="background:${s.c}"></i>${s.n}</span><span class="v">${h ? (+h.toFixed(2)) + ' hr · ' + n + (n > 1 ? ' sessions' : ' session') : 'Not scheduled'}</span><span class="m"><i style="width:${h / max * 100}%;background:${s.c}"></i></span></div>`).join('')
-    + `<div class="tsum">${+tot.toFixed(2)} hours booked across ${S.items.length} sessions</div>`;
+  $('#tot').innerHTML = hrs.map(({ s, h, n }) => `<div class="tr"><span class="nm"><i class="dot" style="background:${s.c}"></i>${s.n}</span><span class="m"><i style="width:${h / max * 100}%;background:${s.c}"></i></span><span class="v">${h ? (+h.toFixed(2)) + ' hr' : '—'}</span></div>`).join('')
+    + `<div class="tsum">${+tot.toFixed(2)} hours · ${S.items.length} sessions</div>`;
   const off = S.base.filter(b => S.skips.has(b.rid)).sort((p, q) => p.day - q.day || p.start - q.start);
   $('#offcard').hidden = !off.length;
+  $('#offwk').textContent = S.week === thisMon ? 'this week' : 'week of ' + md(S.week);
   $('#off').innerHTML = off.map(b => `<div class="offr"><i class="dot" style="background:${sp(b.sport).c}"></i><span>${esc(sp(b.sport).n)} · ${DAYS[b.day]} ${short(b.start, b.end)}</span><button type="button" class="btn ghost" data-restore="${esc(b.rid)}">Restore</button></div>`).join('');
 }
 
@@ -170,7 +225,7 @@ function toast(c) {
   tWeek = c.week; $('#toast').hidden = false;
   clearTimeout(tT); tT = setTimeout(() => ($('#toast').hidden = true), 10000);
 }
-$('#tgo').addEventListener('click', () => { $('#toast').hidden = true; if (tWeek && tWeek !== S.week) goWeek(tWeek); openOv('ch'); markSeen(); });
+$('#tgo').addEventListener('click', () => { $('#toast').hidden = true; if (tWeek && tWeek !== S.week) { if (S.view === 'day') S.view = 'week'; go(tWeek); } openOv('ch'); markSeen(); });
 $('#bell').addEventListener('click', () => { renderFeed(); openOv('ch'); markSeen(); });
 $('#allch').addEventListener('click', () => { renderFeed(); openOv('ch'); markSeen(); });
 
@@ -388,15 +443,27 @@ $('#off').addEventListener('click', async e => {
 });
 
 /* ---------- toolbar ---------- */
-function goWeek(w) { S.week = w; S.loaded = false; history.replaceState(null, '', w === thisMon ? location.pathname : '?week=' + w); render(); load(); }
+function go(d) {
+  const wk = S.week, mo = S.month; setDate(d);
+  if (location.search) history.replaceState(null, '', location.pathname);
+  if (S.week !== wk || S.month !== mo) { S.loaded = false; S.items = []; S.skips = new Set(); S.byWeek = new Map(); render(); load(); } else render();
+}
+function setView(v) { S.view = v; ls.set('wr-view', v); if (v === 'week' && S.date === S.week && S.week === thisMon) S.date = todayD; render(); load(); }
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+function step(dir) {
+  if (S.view === 'day') { let d = addDays(S.date, dir); if (parse(d).getDay() === 0) d = addDays(d, dir); go(d); }
+  else if (S.view === 'week') go(addDays(S.date, 7 * dir));
+  else { const f = parse(S.month); go(ymd(new Date(f.getFullYear(), f.getMonth() + dir, 1))); }
+}
 $('#cal').addEventListener('click', e => {
+  const mdc = e.target.closest('.md'); if (mdc) { S.view = 'day'; ls.set('wr-view', 'day'); go(mdc.dataset.date); load(); return; }
   const ev = e.target.closest('.ev'); if (ev) return openEditor({ id: ev.dataset.id });
   const sl = e.target.closest('.slot'); if (sl) openEditor({ day: +sl.dataset.day, at: +sl.dataset.at });
 });
-$('#add').addEventListener('click', () => { const d = (today.getDay() + 6) % 7; openEditor({ day: S.week === thisMon && d < 6 ? d : 0, at: 900 }); });
-$('#prev').addEventListener('click', () => goWeek(addDays(S.week, -7)));
-$('#next').addEventListener('click', () => goWeek(addDays(S.week, 7)));
-$('#now').addEventListener('click', () => goWeek(thisMon));
+$('#add').addEventListener('click', () => openEditor({ day: S.view === 'day' || S.week === thisMon ? dayIdx(S.date) : 0, at: 900 }));
+$('#prev').addEventListener('click', () => step(-1));
+$('#next').addEventListener('click', () => step(1));
+$('#now').addEventListener('click', () => go(todayD));
 $('#filter').addEventListener('change', e => { S.filter = e.target.value; ls.set('wr-filter', S.filter); render(); });
 $('#print').addEventListener('click', () => window.print());
 $('#share').addEventListener('click', async () => {
