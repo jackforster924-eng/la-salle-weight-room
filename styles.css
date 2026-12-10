@@ -76,6 +76,9 @@ select{min-height:40px;border:1px solid var(--line);border-radius:8px;background
 .cal{display:grid;grid-template-columns:var(--gut) repeat(6,minmax(0,1fr))}
 .dh{position:sticky;top:var(--bar,61px);z-index:3;background:#fff;border-bottom:1px solid var(--line);padding:10px 4px 8px;text-align:center;display:grid;justify-items:center;gap:2px}
 .dh.g{border-right:0}
+button.dh{border:0;border-bottom:1px solid var(--line);font:inherit;color:inherit;cursor:pointer;width:100%}
+button.dh:hover b{background:var(--line2)}
+button.dh.td:hover b{background:var(--navy2)}
 .dh span{font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
 .dh b{font-size:22px;font-weight:600;width:38px;height:38px;display:grid;place-items:center;border-radius:50%;line-height:1}
 .dh.td span{color:var(--navy)}

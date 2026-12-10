@@ -157,7 +157,7 @@ function render() {
 function renderGrid(days) {
   const single = days.length === 1, narrow = mq.matches, tight = narrow && !single;
   const ROW = narrow ? 16 : 20, tk = ymd(today), nowMin = today.getHours() * 60 + today.getMinutes();
-  let h = '<div class="dh g"></div>' + days.map(i => { const k = addDays(S.week, i); return `<div class="dh${k === tk ? ' td' : ''}"><span>${single ? DAYL[i] : DAYS[i]}</span><b>${parse(k).getDate()}</b></div>`; }).join('');
+  let h = '<div class="dh g"></div>' + days.map(i => { const k = addDays(S.week, i); return single ? `<div class="dh${k === tk ? ' td' : ''}"><span>${DAYL[i]}</span><b>${parse(k).getDate()}</b></div>` : `<button type="button" class="dh go${k === tk ? ' td' : ''}" data-date="${k}" aria-label="Open ${DAYL[i]} ${md(k)}"><span>${DAYS[i]}</span><b>${parse(k).getDate()}</b></button>`; }).join('');
   for (const w of BANDS) {
     if (single && !(OPEN[days[0]] || []).some(([a, b]) => a < w.b && b > w.a)) continue;
     const lo = single ? Math.max(w.a, Math.min(...OPEN[days[0]].filter(([a, b]) => a < w.b && b > w.a).map(r => r[0]))) : w.a;
@@ -456,7 +456,7 @@ function step(dir) {
   else { const f = parse(S.month); go(ymd(new Date(f.getFullYear(), f.getMonth() + dir, 1))); }
 }
 $('#cal').addEventListener('click', e => {
-  const mdc = e.target.closest('.md'); if (mdc) { S.view = 'day'; ls.set('wr-view', 'day'); go(mdc.dataset.date); load(); return; }
+  const mdc = e.target.closest('[data-date]'); if (mdc) { S.view = 'day'; ls.set('wr-view', 'day'); go(mdc.dataset.date); load(); return; }
   const ev = e.target.closest('.ev'); if (ev) return openEditor({ id: ev.dataset.id });
   const sl = e.target.closest('.slot'); if (sl) openEditor({ day: +sl.dataset.day, at: +sl.dataset.at });
 });
