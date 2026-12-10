@@ -22,11 +22,15 @@
   <div class="top-in">
     <a class="brand" href="/">
       <span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32"><rect x="7" y="14.5" width="18" height="3" rx="1.5"/><rect x="5" y="9" width="3.5" height="14" rx="1"/><rect x="23.5" y="9" width="3.5" height="14" rx="1"/><rect x="2" y="11.5" width="2.5" height="9" rx="1"/><rect x="27.5" y="11.5" width="2.5" height="9" rx="1"/></svg></span>
-      <span class="brand-t"><small>La Salle College High School · Athletics</small><strong>Weight Room Schedule</strong></span>
+      <span class="brand-t"><small>La Salle College High School · Athletics</small><strong>Weight Room<span class="hs"> Schedule</span></strong></span>
     </a>
     <div class="top-act">
-      <button class="tb" id="bell" type="button" aria-label="Schedule changes">
+      <button class="tb al" id="alt" type="button" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+        <span class="al-d">Turn on alerts</span><span class="al-m">Alerts</span>
+      </button>
+      <button class="tb" id="bell" type="button" aria-label="Schedule changes">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
         <span class="tb-l">Changes</span><span class="badge" id="badge" hidden></span>
       </button>
       <button class="tb" id="acct" type="button">
@@ -114,10 +118,13 @@
 <div class="ov" id="ov-in" hidden>
   <form class="sheet" id="signin" novalidate>
     <div class="sh-h"><h2>Coach sign-in</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
-    <p class="muted">Anyone can view the schedule. Coaches sign in with the team passcode to book or change times.</p>
+    <p class="muted">Anyone can view the schedule. Coaches sign in with their cell number and the coaches passcode to book or change times.</p>
     <label>Your name<input id="sn" maxlength="40" placeholder="Coach Smith" autocomplete="name"></label>
+    <label>Cell number<input id="sph" type="tel" inputmode="tel" maxlength="20" placeholder="(215) 555-0123" autocomplete="tel"></label>
     <label>Your team<select id="ss"><option value="">Select…</option></select></label>
     <label>Coaches passcode<input id="sc" type="password" autocomplete="current-password"></label>
+    <label class="ck"><input type="checkbox" id="ssms" checked> Text me when the schedule changes</label>
+    <p class="fine">Your number is only used for weight room alerts and isn't shown on the site. Reply STOP to any text to opt out.</p>
     <p class="warn" id="swarn"></p>
     <div class="acts"><span class="sp"></span><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn pri" id="sgo">Sign in</button></div>
   </form>
@@ -128,6 +135,9 @@
   <form class="sheet" id="acform" novalidate>
     <div class="sh-h"><h2 id="acn">Signed in</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
     <p class="muted" id="acs"></p>
+    <label>Cell number<input id="acph" type="tel" inputmode="tel" maxlength="20" placeholder="(215) 555-0123" autocomplete="tel"></label>
+    <label class="ck"><input type="checkbox" id="acsms"> Text me when the schedule changes</label>
+    <button type="button" class="btn ghost" id="acsave">Save text settings</button>
     <details>
       <summary>Change the coaches passcode</summary>
       <label>Current passcode<input id="pc1" type="password" autocomplete="current-password"></label>
@@ -144,6 +154,21 @@
   <div class="sheet tall">
     <div class="sh-h"><h2>Schedule changes</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
     <div id="feed" class="feed"></div>
+  </div>
+</div>
+
+<!-- iPhone alerts help -->
+<div class="ov" id="ov-ios" hidden>
+  <div class="sheet">
+    <div class="sh-h"><h2>Turn on alerts on iPhone</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+    <p class="muted">iPhones only allow website alerts from apps on your Home Screen. It takes 20 seconds:</p>
+    <ol class="steps">
+      <li>Tap the <b>Share</b> button in Safari (the square with the arrow).</li>
+      <li>Choose <b>Add to Home Screen</b>, then tap <b>Add</b>.</li>
+      <li>Open <b>Weight Room</b> from your Home Screen and tap <b>Alerts</b> at the top.</li>
+    </ol>
+    <p class="muted">Signed in with your cell number? You'll also get text alerts.</p>
+    <div class="acts"><span class="sp"></span><button type="button" class="btn pri" data-close>Got it</button></div>
   </div>
 </div>
 

@@ -28,6 +28,11 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 .tb{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 12px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#fff;font-weight:600;font-size:14px}
 .tb:hover{background:rgba(255,255,255,.12)}
 .tb svg{width:18px;height:18px}
+.tb.al{background:var(--gold);border-color:var(--gold);color:var(--navy)}
+.tb.al:hover{background:#d8aa3c}
+.tb.al.on{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.18);color:#fff}
+.tb.al.on::after{content:"";width:7px;height:7px;border-radius:50%;background:#4ade80}
+.al-m{display:none}
 .badge{background:var(--gold);color:var(--navy);border-radius:999px;font-size:12px;font-weight:700;min-width:20px;height:20px;display:inline-grid;place-items:center;padding:0 6px}
 
 /* Toolbar */
@@ -141,6 +146,8 @@ select{min-height:40px;border:1px solid var(--line);border-radius:8px;background
 .warn:empty{display:none}
 .warn.err{color:#a3162b;background:#fdecef}
 .muted{margin:0;color:var(--mut);font-size:13.5px}
+.fine{margin:-4px 0 0;color:var(--mut);font-size:12px}
+.steps{margin:0;padding-left:20px;display:grid;gap:8px;font-size:14.5px}
 .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .sp{flex:1}
 details{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;gap:10px}
@@ -166,6 +173,8 @@ details .btn{margin-top:10px}
   .brand-t strong{font-size:16px}
   .mark{width:34px;height:34px}.mark svg{width:24px;height:24px}
   .tb{padding:0 10px}.tb .tb-l{display:none}
+  .hs,.al-d{display:none}.al-m{display:inline}
+  .top-act{gap:6px}
   .bar-in{padding:8px 12px}
   .wknav h1{font-size:16px;margin-left:4px}
   .hide-s{display:none}
