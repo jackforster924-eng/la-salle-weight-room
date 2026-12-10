@@ -3,9 +3,9 @@
 Live weekly weight room calendar for La Salle College High School athletics.
 
 - **Anyone** with the link can view the schedule.
-- **Coaches** sign in with their name, cell number and the coaches passcode to book, move or remove times.
-  Coaches who leave "Text me" on get a text for every change (needs Twilio secrets on the `wr-notify` function:
-  `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`).
+- **Coaches** sign in with their name, email and the coaches passcode to book, move or remove times.
+  Coaches who leave "Email me" on get an email for every change (needs secrets on the `wr-notify` function:
+  `RESEND_API_KEY` or `BREVO_API_KEY`, plus `ALERT_FROM` and optionally `ALERT_FROM_NAME`).
 - **Base schedule** sessions repeat every week; any session can be changed for one week only or for every week.
 - **Every change** is logged in the Changes feed and sent as a phone/computer alert to everyone who turned alerts on
   (on iPhone, add the site to the Home Screen first).

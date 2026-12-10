@@ -118,13 +118,13 @@
 <div class="ov" id="ov-in" hidden>
   <form class="sheet" id="signin" novalidate>
     <div class="sh-h"><h2>Coach sign-in</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
-    <p class="muted">Anyone can view the schedule. Coaches sign in with their cell number and the coaches passcode to book or change times.</p>
+    <p class="muted">Anyone can view the schedule. Coaches sign in with their email and the coaches passcode to book or change times.</p>
     <label>Your name<input id="sn" maxlength="40" placeholder="Coach Smith" autocomplete="name"></label>
-    <label>Cell number<input id="sph" type="tel" inputmode="tel" maxlength="20" placeholder="(215) 555-0123" autocomplete="tel"></label>
+    <label>Email<input id="sem" type="email" inputmode="email" maxlength="120" placeholder="you@lschs.org" autocomplete="email" autocapitalize="off" spellcheck="false"></label>
     <label>Your team<select id="ss"><option value="">Select…</option></select></label>
     <label>Coaches passcode<input id="sc" type="password" autocomplete="current-password"></label>
-    <label class="ck"><input type="checkbox" id="ssms" checked> Text me when the schedule changes</label>
-    <p class="fine">Your number is only used for weight room alerts and isn't shown on the site. Reply STOP to any text to opt out.</p>
+    <label class="ck"><input type="checkbox" id="sal" checked> Email me when the schedule changes</label>
+    <p class="fine">Your email is only used for weight room alerts and isn't shown on the site. Every alert has a one-click link to stop them.</p>
     <p class="warn" id="swarn"></p>
     <div class="acts"><span class="sp"></span><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn pri" id="sgo">Sign in</button></div>
   </form>
@@ -135,9 +135,9 @@
   <form class="sheet" id="acform" novalidate>
     <div class="sh-h"><h2 id="acn">Signed in</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
     <p class="muted" id="acs"></p>
-    <label>Cell number<input id="acph" type="tel" inputmode="tel" maxlength="20" placeholder="(215) 555-0123" autocomplete="tel"></label>
-    <label class="ck"><input type="checkbox" id="acsms"> Text me when the schedule changes</label>
-    <button type="button" class="btn ghost" id="acsave">Save text settings</button>
+    <label>Email<input id="acem" type="email" inputmode="email" maxlength="120" placeholder="you@lschs.org" autocomplete="email" autocapitalize="off" spellcheck="false"></label>
+    <label class="ck"><input type="checkbox" id="acal"> Email me when the schedule changes</label>
+    <button type="button" class="btn ghost" id="acsave">Save email settings</button>
     <details>
       <summary>Change the coaches passcode</summary>
       <label>Current passcode<input id="pc1" type="password" autocomplete="current-password"></label>
@@ -167,7 +167,7 @@
       <li>Choose <b>Add to Home Screen</b>, then tap <b>Add</b>.</li>
       <li>Open <b>Weight Room</b> from your Home Screen and tap <b>Alerts</b> at the top.</li>
     </ol>
-    <p class="muted">Signed in with your cell number? You'll also get text alerts.</p>
+    <p class="muted">Signed in with your email? You'll also get email alerts.</p>
     <div class="acts"><span class="sp"></span><button type="button" class="btn pri" data-close>Got it</button></div>
   </div>
 </div>

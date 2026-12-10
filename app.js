@@ -42,8 +42,7 @@ const winOf = (m, d) => { const r = (OPEN[d] || []).find(([a, b]) => m >= a && m
 const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }, del: k => { try { localStorage.removeItem(k); } catch (e) {} } };
 const ago = t => { const s = (Date.now() - t) / 1000; if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + 'm ago'; if (s < 86400) return Math.floor(s / 3600) + 'h ago'; return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
 const mq = matchMedia('(max-width:640px)');
-const fmtPhone = p => { const d = String(p || '').replace(/\D/g, '').slice(-10); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(p || ''); };
-const digits = p => String(p || '').replace(/\D/g, '');
+const okEmail = e => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(String(e || '').trim());
 
 /* ---------- state ---------- */
 const today = new Date();
@@ -191,7 +190,7 @@ function setTop(on) {
 async function alertsUI() {
   const btn = $('#alerts'), t = $('#altext');
   if (isIOS && !standalone) { t.textContent = 'On iPhone: tap the Share button, choose "Add to Home Screen", then open Weight Room from your home screen and turn on alerts there.'; btn.hidden = true; setTop(false); return; }
-  if (!pushOK) { t.textContent = 'This browser can’t show alerts. Sign in with your cell number to get text alerts instead.'; btn.hidden = true; $('#alt').hidden = true; return; }
+  if (!pushOK) { t.textContent = 'This browser can’t show alerts. Sign in with your email to get email alerts instead.'; btn.hidden = true; $('#alt').hidden = true; return; }
   const sub = await currentSub();
   btn.hidden = false;
   if (sub && Notification.permission === 'granted') { t.textContent = 'Alerts are on for this device. You’ll be notified whenever any team’s time changes.'; btn.textContent = 'Turn off alerts'; btn.className = 'btn ghost wide'; btn.dataset.on = '1'; setTop(true); }
@@ -241,40 +240,38 @@ $('#ss').innerHTML += sportOpts; $('#filter').innerHTML += sportOpts; $('#fs').i
 $('#filter').value = SP[S.filter] ? S.filter : '';
 function acctUI() { $('#acctl').textContent = me ? me.name : 'Coach sign-in'; }
 let after = null;
-function needSignIn(then) { after = then || null; $('#sn').value = me?.name || ''; $('#sph').value = me?.phone ? fmtPhone(me.phone) : ''; $('#ssms').checked = me ? me.sms !== false : true; $('#ss').value = me?.sport || ''; $('#sc').value = ''; $('#swarn').textContent = ''; openOv('in'); setTimeout(() => $('#sn').focus(), 50); }
+function needSignIn(then) { after = then || null; $('#sn').value = me?.name || ''; $('#sem').value = me?.email || ''; $('#sal').checked = me ? me.alerts !== false : true; $('#ss').value = me?.sport || ''; $('#sc').value = ''; $('#swarn').textContent = ''; openOv('in'); setTimeout(() => $('#sn').focus(), 50); }
 $('#acct').addEventListener('click', () => {
   if (!me) return needSignIn();
   $('#acn').textContent = me.name; $('#acs').textContent = (me.sport ? sp(me.sport).n + ' · ' : '') + 'Signed in on this device. You can book and change weight room times.';
-  $('#acph').value = me.phone ? fmtPhone(me.phone) : ''; $('#acsms').checked = !!(me.phone && me.sms !== false);
+  $('#acem').value = me.email || ''; $('#acal').checked = !!(me.email && me.alerts !== false);
   $('#acwarn').textContent = ''; $('#pc1').value = $('#pc2').value = ''; openOv('ac');
 });
 $('#signin').addEventListener('submit', async e => {
   e.preventDefault();
-  const name = $('#sn').value.trim().slice(0, 40), phone = $('#sph').value.trim(), code = $('#sc').value, sport = $('#ss').value, sms = $('#ssms').checked;
+  const name = $('#sn').value.trim().slice(0, 40), email = $('#sem').value.trim(), code = $('#sc').value, sport = $('#ss').value, alerts = $('#sal').checked;
   const w = $('#swarn'); w.className = 'warn err';
   if (!name) { w.textContent = 'Enter your name so other coaches know who made a change.'; return; }
-  const dg = digits(phone);
-  if (!(dg.length === 10 || (dg.length === 11 && dg[0] === '1'))) { w.textContent = 'Enter your 10-digit cell number.'; return; }
+  if (!okEmail(email)) { w.textContent = 'Enter a valid email address.'; return; }
   if (!code) { w.textContent = 'Enter the coaches passcode.'; return; }
   $('#sgo').disabled = true;
-  const { data, error } = await sb.rpc('wr_register', { p_code: code, p_name: name, p_phone: phone, p_sport: sport, p_sms: sms });
+  const { data, error } = await sb.rpc('wr_register', { p_code: code, p_name: name, p_email: email, p_sport: sport, p_alerts: alerts });
   $('#sgo').disabled = false;
-  if (error) { w.textContent = /passcode/i.test(error.message) ? 'That passcode isn’t right.' : /cell/i.test(error.message) ? 'Enter your 10-digit cell number.' : 'Could not reach the server. Try again.'; return; }
-  me = { name, code, sport, phone: data.phone, sms }; ls.set('wr-coach', JSON.stringify(me));
+  if (error) { w.textContent = /passcode/i.test(error.message) ? 'That passcode isn’t right.' : /email/i.test(error.message) ? 'Enter a valid email address.' : 'Could not reach the server. Try again.'; return; }
+  me = { name, code, sport, email: data.email, alerts }; ls.set('wr-coach', JSON.stringify(me));
   acctUI(); closeOv('in');
   const f = after; after = null; if (f) f();
 });
 $('#acsave').addEventListener('click', async () => {
   const w = $('#acwarn'); w.className = 'warn err';
-  const dg = digits($('#acph').value);
-  if (!(dg.length === 10 || (dg.length === 11 && dg[0] === '1'))) { w.textContent = 'Enter your 10-digit cell number.'; return; }
-  const smsOn = $('#acsms').checked;
+  if (!okEmail($('#acem').value)) { w.textContent = 'Enter a valid email address.'; return; }
+  const on = $('#acal').checked;
   $('#acsave').disabled = true;
-  const { data, error } = await sb.rpc('wr_register', { p_code: me.code, p_name: me.name, p_phone: $('#acph').value, p_sport: me.sport || '', p_sms: smsOn });
+  const { data, error } = await sb.rpc('wr_register', { p_code: me.code, p_name: me.name, p_email: $('#acem').value.trim(), p_sport: me.sport || '', p_alerts: on });
   $('#acsave').disabled = false;
   if (error) { w.textContent = /passcode/i.test(error.message) ? 'The coaches passcode has changed. Sign out and sign back in.' : 'Could not save. Try again.'; return; }
-  me.phone = data.phone; me.sms = smsOn; ls.set('wr-coach', JSON.stringify(me));
-  w.className = 'warn'; w.textContent = smsOn ? 'Saved. You’ll get a text whenever the schedule changes.' : 'Saved. Text alerts are off.';
+  me.email = data.email; me.alerts = on; ls.set('wr-coach', JSON.stringify(me));
+  w.className = 'warn'; w.textContent = on ? 'Saved. You\u2019ll get an email whenever the schedule changes.' : 'Saved. Email alerts are off.';
 });
 $('#out').addEventListener('click', () => { me = null; ls.del('wr-coach'); acctUI(); closeOv('ac'); });
 $('#pcgo').addEventListener('click', async () => {
@@ -420,4 +417,12 @@ setInterval(() => { today.setTime(Date.now()); render(); renderFeed(); }, 60000)
 
 /* ---------- start ---------- */
 acctUI(); render(); barH(); load(); loadChanges(); alertsUI();
+const unsubTok = new URLSearchParams(location.search).get('unsub');
+if (unsubTok && /^[0-9a-f-]{36}$/i.test(unsubTok)) {
+  history.replaceState(null, '', location.pathname);
+  sb.rpc('wr_email_unsub', { p_token: unsubTok }).then(({ data }) => {
+    $('#tt').textContent = data ? `Done \u2014 ${data} won\u2019t get weight room emails anymore. Sign in and tap your name to turn them back on.` : 'That link has already been used. You\u2019re not getting weight room emails.';
+    tWeek = null; $('#tgo').textContent = 'OK'; $('#toast').hidden = false;
+  });
+}
 })();
