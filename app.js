@@ -19,8 +19,8 @@ const SPORTS = [
 const SP = Object.fromEntries(SPORTS.map(s => [s.k, s]));
 const sp = k => SP[k] || { n: 'Other', a: 'OTHER', c: '#64748b' };
 const WD = [0, 1, 2, 3, 4];
-const BANDS = [{ label: 'Morning', sub: 'Weekdays 6–7:30 AM · Saturday 8–10 AM', a: 360, b: 600 }, { label: 'After school', sub: 'Weekdays 3–8 PM', a: 900, b: 1200 }];
-const OPEN = [...WD.map(() => [[360, 450], [900, 1200]]), [[480, 600]]];
+const BANDS = [{ label: 'Morning', sub: 'Weekdays 6–7:30 AM · Saturday 8–10 AM', a: 360, b: 600 }, { label: 'After school', sub: 'Weekdays 2:45–8 PM', a: 885, b: 1200 }];
+const OPEN = [...WD.map(() => [[360, 450], [885, 1200]]), [[480, 600]]];
 const STEP = 15, ND = 6;
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAYL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
