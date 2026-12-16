@@ -245,7 +245,7 @@ function setTop(on) {
 async function alertsUI() {
   const btn = $('#alerts'), t = $('#altext');
   if (isIOS && !standalone) { t.textContent = 'On iPhone: tap the Share button, choose "Add to Home Screen", then open Weight Room from your home screen and turn on alerts there.'; btn.hidden = true; setTop(false); return; }
-  if (!pushOK) { t.textContent = 'This browser can’t show alerts. Sign in with your email to get email alerts instead.'; btn.hidden = true; $('#alt').hidden = true; return; }
+  if (!pushOK) { t.textContent = 'This browser can’t show alerts. Tap Email alerts at the top to get emails instead.'; btn.hidden = true; $('#alt').hidden = true; return; }
   const sub = await currentSub();
   btn.hidden = false;
   if (sub && Notification.permission === 'granted') { t.textContent = 'Alerts are on for this device. You’ll be notified whenever any team’s time changes.'; btn.textContent = 'Turn off alerts'; btn.className = 'btn ghost wide'; btn.dataset.on = '1'; setTop(true); }
@@ -293,12 +293,12 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') document.que
 const sportOpts = SPORTS.map(s => `<option value="${s.k}">${s.n}</option>`).join('');
 $('#ss').innerHTML += sportOpts; $('#filter').innerHTML += sportOpts; $('#fs').innerHTML = sportOpts;
 $('#filter').value = SP[S.filter] ? S.filter : '';
-function acctUI() { $('#acctl').textContent = me ? me.name : 'Coach sign-in'; }
+function acctUI() { $('#acctl').textContent = me ? me.name : 'Email alerts'; }
 let after = null;
 function needSignIn(then) { after = then || null; $('#sn').value = me?.name || ''; $('#sem').value = me?.email || ''; $('#sal').checked = me ? me.alerts !== false : true; $('#ss').value = me?.sport || ''; $('#sc').value = ''; $('#swarn').textContent = ''; openOv('in'); setTimeout(() => $('#sn').focus(), 50); }
 $('#acct').addEventListener('click', () => {
   if (!me) return needSignIn();
-  $('#acn').textContent = me.name; $('#acs').textContent = (me.sport ? sp(me.sport).n + ' · ' : '') + 'Signed in on this device. You can book and change weight room times.';
+  $('#acn').textContent = me.name; $('#acs').textContent = (me.sport ? sp(me.sport).n + ' · ' : '') + 'Signed in on this device for email alerts.';
   $('#acem').value = me.email || ''; $('#acal').checked = !!(me.email && me.alerts !== false);
   $('#acwarn').textContent = ''; $('#pc1').value = $('#pc2').value = ''; openOv('ac');
 });
@@ -366,7 +366,7 @@ function check() {
   const w = $('#warn'); w.className = 'warn'; w.textContent = t;
 }
 function openEditor(o) {
-  if (!me) return needSignIn(() => openEditor(o));
+  $('#whow').hidden = !!me; $('#fw').value = ls.get('wr-name') || '';
   fillDays();
   const b = o.id ? S.items.find(x => x.id === o.id) : null;
   S.edit = b ? b.id : null;
@@ -374,7 +374,7 @@ function openEditor(o) {
   $('#fdel').hidden = !b; fall.checked = false; frep.checked = false;
   $('#repw').hidden = !!b; $('#scope').hidden = !(b && b.rec); $('#scw').textContent = md(S.week);
   document.querySelector('input[name=sc][value=week]').checked = true;
-  fs.value = b ? (SP[b.sport] ? b.sport : 'football') : (me.sport || S.filter || 'football');
+  fs.value = b ? (SP[b.sport] ? b.sport : 'football') : (me?.sport || S.filter || 'football');
   fd.value = String(b ? b.day : (o.day ?? 0));
   fillStarts(b ? b.start : (o.at ?? 900)); fillEnd(b ? b.end : undefined);
   fn.value = b ? b.note : '';
@@ -390,16 +390,16 @@ function diffText(old, sport, day, start, end, note, fmt) {
   if (moved) return `${sp(sport).n} moved from ${fmt(old.day, old.start, old.end)} to ${fmt(day, start, end)}`;
   return `${sp(sport).n} updated ${fmt(day, start, end)}${note ? ' — ' + note : ''}`;
 }
+const whoami = () => me ? me.name : ($('#fw').value.trim().slice(0, 40) || ls.get('wr-name') || 'Someone');
 async function apply(ops, msg, sport, week) {
-  const { error } = await sb.rpc('wr_apply', { p_code: me.code, p_who: me.name, p_ops: ops, p_msg: msg, p_sport: sport || '', p_week: week || null });
-  if (error) {
-    if (/passcode/i.test(error.message)) { me.code = ''; ls.set('wr-coach', JSON.stringify(me)); throw new Error('The coaches passcode has changed. Sign in again.'); }
-    throw new Error(error.message || 'Could not save.');
-  }
+  const who = whoami();
+  if (!me && who !== 'Someone') ls.set('wr-name', who);
+  const { error } = await sb.rpc('wr_apply', { p_code: '', p_who: who, p_ops: ops, p_msg: msg, p_sport: sport || '', p_week: week || null });
+  if (error) throw new Error(error.message || 'Could not save.');
   load(); loadChanges();
 }
 const busy = v => { $('#fsave').disabled = v; $('#fdel').disabled = v; $('#fsave').textContent = v ? 'Saving…' : 'Save'; };
-const fail = e => { const w = $('#warn'); w.className = 'warn err'; w.textContent = e.message; if (/Sign in again/.test(e.message)) { closeOv('ed'); needSignIn(); } };
+const fail = e => { const w = $('#warn'); w.className = 'warn err'; w.textContent = e.message; };
 
 $('#ed').addEventListener('submit', async e => {
   e.preventDefault();
@@ -439,7 +439,7 @@ $('#off').addEventListener('click', async e => {
   const id = e.target.closest('[data-restore]')?.dataset.restore; if (!id) return;
   const b = S.base.find(x => x.rid === id); if (!b) return;
   const go = async () => { try { await apply([{ t: 'unskip', row: { week: S.week, base_id: id } }], `${sp(b.sport).n} back on ${when(b.day, b.start, b.end)}`, b.sport, S.week); } catch (err) { setStatus(err.message); } };
-  if (!me || !me.code) needSignIn(go); else go();
+  go();
 });
 
 /* ---------- toolbar ---------- */
@@ -488,7 +488,7 @@ const unsubTok = new URLSearchParams(location.search).get('unsub');
 if (unsubTok && /^[0-9a-f-]{36}$/i.test(unsubTok)) {
   history.replaceState(null, '', location.pathname);
   sb.rpc('wr_email_unsub', { p_token: unsubTok }).then(({ data }) => {
-    $('#tt').textContent = data ? `Done \u2014 ${data} won\u2019t get weight room emails anymore. Sign in and tap your name to turn them back on.` : 'That link has already been used. You\u2019re not getting weight room emails.';
+    $('#tt').textContent = data ? `Done \u2014 ${data} won\u2019t get weight room emails anymore. Tap Email alerts at the top to turn them back on.` : 'That link has already been used. You\u2019re not getting weight room emails.';
     tWeek = null; $('#tgo').textContent = 'OK'; $('#toast').hidden = false;
   });
 }
