@@ -21,9 +21,9 @@ const sp = k => SP[k] || { n: 'Other', a: 'OTHER', c: '#64748b' };
 const WD = [0, 1, 2, 3, 4];
 const BANDS = [{ label: 'Morning', sub: 'Weekdays 6–7:30 AM · Saturday 8–10 AM', a: 360, b: 600 }, { label: 'After school', sub: 'Weekdays 2:45–8 PM', a: 885, b: 1200 }];
 const OPEN = [...WD.map(() => [[360, 450], [885, 1200]]), [[480, 600]]];
-/* No-school weeks (Mondays, first to last): open 6 AM–8 PM every day. Keep in step with wr_private.check_row in the database. */
-const BREAK = { from: '2026-12-21', to: '2027-01-11' };
-const ALLDAY = Array.from({ length: 6 }, () => [[360, 1200]]);
+/* No-school days (first to last): open 6 AM–8 PM. Keep in step with wr_private.check_row in the database. */
+const BREAK = { from: '2026-12-21', to: '2027-01-07' };
+const ALLDAY = [[360, 1200]];
 const BREAK_BANDS = [{ label: 'All day', sub: '6 AM–8 PM · No school', a: 360, b: 1200 }];
 const STEP = 15, ND = 6;
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -41,9 +41,9 @@ const rng = (a, b) => { const A = tm(a), B = tm(b); return A.slice(-2) === B.sli
 const short = (a, b) => rng(a, b).replace(/ [AP]M/g, '').replace(/:00/g, '');
 const lab = m => { const h = Math.floor(m / 60) % 12 || 12; return m % 60 ? h + ':' + pad(m % 60) : h + (m < 720 ? ' AM' : ' PM'); };
 const md = s => parse(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-const isBreak = () => S.week >= BREAK.from && S.week <= BREAK.to;
-const hours = () => isBreak() ? ALLDAY : OPEN;
-const isOpen = (d, m) => (hours()[d] || []).some(([a, b]) => m >= a && m < b);
+const breakDay = d => { const k = addDays(S.week, d); return k >= BREAK.from && k <= BREAK.to; };
+const isBreak = () => [0, 1, 2, 3, 4, 5].some(breakDay), fullBreak = () => [0, 1, 2, 3, 4, 5].every(breakDay);
+const hours = () => OPEN.map((o, d) => breakDay(d) ? ALLDAY : o);
 const winOf = (m, d) => { const r = (edHours()[d] || []).find(([a, b]) => m >= a && m < b); return r ? { a: r[0], b: r[1] } : { a: m, b: m + 60 }; };
 const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }, del: k => { try { localStorage.removeItem(k); } catch (e) {} } };
 const ago = t => { const s = (Date.now() - t) / 1000; if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + 'm ago'; if (s < 86400) return Math.floor(s / 3600) + 'h ago'; return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
@@ -156,7 +156,7 @@ function setTitle() {
 }
 function render() {
   setTitle();
-  $('#key').hidden = S.view === 'month'; $('#keyoff').hidden = isBreak();
+  $('#key').hidden = S.view === 'month'; $('#keyoff').hidden = fullBreak();
   if (S.view === 'month') renderMonth(); else renderGrid(S.view === 'day' ? [dayIdx(S.date)] : [0, 1, 2, 3, 4, 5]);
   renderSide();
 }
@@ -165,19 +165,19 @@ function renderGrid(days) {
   const HRS = hours();
   const ROW = narrow ? 16 : 20, tk = ymd(today), nowMin = today.getHours() * 60 + today.getMinutes();
   let h = '<div class="dh g"></div>' + days.map(i => { const k = addDays(S.week, i); return single ? `<div class="dh${k === tk ? ' td' : ''}"><span>${DAYL[i]}</span><b>${parse(k).getDate()}</b></div>` : `<button type="button" class="dh go${k === tk ? ' td' : ''}" data-date="${k}" aria-label="Open ${DAYL[i]} ${md(k)}"><span>${DAYS[i]}</span><b>${parse(k).getDate()}</b></button>`; }).join('');
-  for (const w of isBreak() ? BREAK_BANDS : BANDS) {
+  for (const w of days.some(breakDay) ? BREAK_BANDS : BANDS) {
     if (single && !(HRS[days[0]] || []).some(([a, b]) => a < w.b && b > w.a)) continue;
     const lo = single ? Math.max(w.a, Math.min(...HRS[days[0]].filter(([a, b]) => a < w.b && b > w.a).map(r => r[0]))) : w.a;
     const hi = single ? Math.min(w.b, Math.max(...HRS[days[0]].filter(([a, b]) => a < w.b && b > w.a).map(r => r[1]))) : w.b;
     const rows = (hi - lo) / STEP, y = m => (m - lo) / STEP * ROW;
-    h += `<div class="bl">${w.label} <em>${tight ? '' : single ? rng(lo, hi) : w.sub}</em></div>`;
+    h += `<div class="bl">${w.label} <em>${tight ? '' : single ? rng(lo, hi) : w.sub + (w === BREAK_BANDS[0] && !fullBreak() ? ' through ' + md(BREAK.to) : '')}</em></div>`;
     h += `<div class="gt" style="height:${rows * ROW}px">${Array.from({ length: rows }, (_, r) => { const m = lo + r * STEP; return m % 30 ? '' : `<span style="top:${y(m)}px">${tight ? lab(m).replace(/ [AP]M/, '') : lab(m)}</span>`; }).join('')}</div>`;
     for (const i of days) {
       const k = addDays(S.week, i);
       let off = '', cur = lo;
       for (const [oa, ob] of (HRS[i] || []).filter(([oa, ob]) => oa < hi && ob > lo)) { if (oa > cur) off += `<div class="off" style="top:${y(cur)}px;height:${y(oa) - y(cur)}px"></div>`; cur = Math.max(cur, ob); }
       if (cur < hi) off += `<div class="off" style="top:${y(cur)}px;height:${y(hi) - y(cur)}px"></div>`;
-      const slots = Array.from({ length: rows }, (_, r) => { const m = lo + r * STEP; return isOpen(i, m) ? `<button type="button" class="slot${m % 60 ? '' : ' hr'}" style="top:${y(m)}px;height:${ROW}px" data-day="${i}" data-at="${m}" aria-label="Book ${DAYL[i]} ${tm(m)}"></button>` : ''; }).join('');
+      const slots = Array.from({ length: rows }, (_, r) => { const m = lo + r * STEP; return HRS[i].some(([p, q]) => m >= p && m < q) ? `<button type="button" class="slot${m % 60 ? '' : ' hr'}" style="top:${y(m)}px;height:${ROW}px" data-day="${i}" data-at="${m}" aria-label="Book ${DAYL[i]} ${tm(m)}"></button>` : ''; }).join('');
       const list = S.items.filter(b => b.day === i && b.start >= lo && b.start < hi).sort((p, q) => p.start - q.start || p.end - q.end);
       const L = lanes(list);
       const evs = list.map(b => {
@@ -351,7 +351,9 @@ const every = (d, a, b) => `${DAYL[d]}s ${rng(a, b)}`;
 const scopeVal = () => (document.querySelector('input[name=sc]:checked') || {}).value || 'week';
 // Sessions that repeat every week always use the regular hours, even when edited from a no-school week.
 const everyWeek = () => S.edit ? (S.edit[0] === 'b' && scopeVal() === 'all') : frep.checked;
-const edHours = () => everyWeek() ? OPEN : hours();
+// A Monday–Friday booking has to fit all five days, so it uses the regular hours if any of them is a school day.
+const mixedWeek = () => isBreak() && !WD.every(breakDay);
+const edHours = () => everyWeek() || (fall.checked && mixedWeek()) ? OPEN : hours();
 function fillDays() { fd.innerHTML = DAYL.map((d, i) => `<option value="${i}">${d}, ${md(addDays(S.week, i))}</option>`).join(''); }
 function fillStarts(want) {
   const d = +fd.value, st = (edHours()[d] || []).flatMap(([a, b]) => Array.from({ length: (b - a) / STEP }, (_, r) => a + r * STEP));
@@ -370,7 +372,7 @@ function check() {
   const ds = fall.checked && !S.edit ? WD : [day];
   const hit = S.items.filter(x => x.id !== S.edit && ds.includes(x.day) && x.start < b && a < x.end);
   const same = hit.filter(x => x.sport === sport), other = hit.filter(x => x.sport !== sport);
-  let t = isBreak() && everyWeek() ? 'Every-week times use the regular school hours. ' : '';
+  let t = isBreak() && everyWeek() ? 'Every-week times use the regular school hours. ' : fall.checked && mixedWeek() ? 'This week has a school day, so Monday–Friday uses the regular hours. ' : '';
   if (same.length) t += `${sp(sport).n} already has time that overlaps this. `;
   if (other.length) t += `Shares the room with ${[...new Set(other.map(x => sp(x.sport).n + ' (' + DAYS[x.day] + ' ' + short(x.start, x.end) + ')'))].join(', ')}.`;
   const w = $('#warn'); w.className = 'warn'; w.textContent = t;
@@ -394,7 +396,8 @@ fa.addEventListener('change', () => { fillEnd(+fb.value); check(); });
 fd.addEventListener('change', () => { fillStarts(+fa.value); fillEnd(+fb.value); check(); });
 frep.addEventListener('change', () => { fillStarts(+fa.value); fillEnd(+fb.value); check(); });
 document.querySelectorAll('input[name=sc]').forEach(x => x.addEventListener('change', () => { fillStarts(+fa.value); fillEnd(+fb.value); check(); }));
-[fs, fb, fall].forEach(el => el.addEventListener('change', check));
+fall.addEventListener('change', () => { fillStarts(+fa.value); fillEnd(+fb.value); check(); });
+[fs, fb].forEach(el => el.addEventListener('change', check));
 
 function diffText(old, sport, day, start, end, note, fmt) {
   const moved = old.day !== day || old.start !== start || old.end !== end;
