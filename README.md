@@ -7,6 +7,8 @@ Live weekly weight room calendar for La Salle College High School athletics.
   Coaches who leave "Email me" on get an email for every change (needs secrets on the `wr-notify` function:
   `RESEND_API_KEY` or `BREVO_API_KEY`, plus `ALERT_FROM` and optionally `ALERT_FROM_NAME`).
 - **Base schedule** sessions repeat every week; any session can be changed for one week only or for every week.
+- **No-school weeks** (Dec 21, 2026 – Jan 16, 2027) are open 6 AM–8 PM Monday–Saturday. The dates are set in `BREAK` in `app.js` and in
+  `wr_private.check_row` in the database; change both.
 - **Every change** is logged in the Changes feed and sent as a phone/computer alert to everyone who turned alerts on
   (on iPhone, add the site to the Home Screen first).
 

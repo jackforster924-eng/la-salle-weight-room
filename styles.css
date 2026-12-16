@@ -197,7 +197,7 @@ details .btn{margin-top:10px}
   .side{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
 }
 @media (max-width:640px){
-  :root{--gut:30px}
+  :root{--gut:36px}
   .top-in{padding:10px 14px}
   .brand-t small{display:none}
   .brand-t strong{font-size:16px}
